@@ -1,0 +1,15 @@
+# Optional — only if you prefer Docker Postgres instead of local install.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: moe
+      POSTGRES_PASSWORD: moe
+      POSTGRES_DB: moe_portal
+    ports:
+      - "5433:5432"
+    volumes:
+      - moe_pg:/var/lib/postgresql/data
+
+volumes:
+  moe_pg:

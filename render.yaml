@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: moe-portal-api
+    runtime: node
+    plan: starter
+    buildCommand: pnpm install && pnpm exec prisma generate && pnpm run build
+    startCommand: pnpm run start:prod
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: R2_ENDPOINT
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
