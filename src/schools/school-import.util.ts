@@ -64,13 +64,25 @@ export function previewInstitutionRow(
   row: Record<string, string>,
   line: number,
 ): InstitutionPreview {
-  const name = row['INSTITUTION']?.trim() ?? '';
+  const name =
+    row.university_name?.trim() ?? row['INSTITUTION']?.trim() ?? '';
+  const country = row.country?.trim() ?? row['COUNTRY']?.trim() ?? '';
+  const fees =
+    row.fee_source_note?.trim() ??
+    row['INTERNATIONAL HEADLINE']?.trim() ??
+    (row.intl_tuition_low && row.currency
+      ? `${row.currency} ${row.intl_tuition_low}`
+      : '');
+  const partnership =
+    row.partnership === 'Direct' || row.partnership === 'Indirect'
+      ? (row.partnership as PartnershipType)
+      : listedInToPartnership(row['LISTED IN']);
   return {
     line,
     name,
-    country: row['COUNTRY']?.trim() ?? '',
-    fees: row['INTERNATIONAL HEADLINE']?.trim() ?? '',
-    partnership: listedInToPartnership(row['LISTED IN']),
+    country,
+    fees,
+    partnership,
     error: name ? undefined : 'Missing institution name',
   };
 }

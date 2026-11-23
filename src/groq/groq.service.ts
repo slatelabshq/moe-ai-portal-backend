@@ -100,6 +100,46 @@ export class GroqService {
     ]);
   }
 
+  /** Facts from a fetched official page only — do not invent. */
+  async extractSchoolWebFacts(
+    text: string,
+    context: { name: string; country: string },
+  ): Promise<{
+    websiteUrl?: string;
+    programmes?: string[];
+    teachingLanguages?: string;
+    livingCostNote?: string;
+    confidence?: string;
+  } | null> {
+    if (!this.apiKey || !text.trim()) return null;
+    const raw = await this.completeRaw(this.textModel, [
+      {
+        role: 'system',
+        content: [
+          'Extract school facts from the page text. Reply with JSON only:',
+          '{"websiteUrl":null,"programmes":[],"teachingLanguages":null,"livingCostNote":null,"confidence":"low"}',
+          'Only include programmes explicitly named on the page (e.g. Medicine, Computer Science, MBA).',
+          'If unsure, return an empty programmes array. Do not guess fees or courses.',
+          `School context: ${context.name} in ${context.country}.`,
+        ].join('\n'),
+      },
+      { role: 'user', content: text.slice(0, 14000) },
+    ]);
+    if (!raw) return null;
+    try {
+      const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+      return JSON.parse(cleaned) as {
+        websiteUrl?: string;
+        programmes?: string[];
+        teachingLanguages?: string;
+        livingCostNote?: string;
+        confidence?: string;
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async extractIntakeProfile(text: string): Promise<IntakeProfile | null> {
     if (!this.apiKey || !text.trim()) return null;
     return this.complete(

@@ -1,10 +1,11 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PartnerStatus, PartnershipType, Prisma } from '@prisma/client';
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { parse } from 'csv-parse/sync';
 import { join } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
@@ -24,6 +25,7 @@ import {
   loadKbFromDataJs,
   mapKbToSchoolFields,
 } from './load-kb';
+import { isCatalogRow, mapCatalogRowToSchool } from './catalog-map';
 
 type CsvRow = Record<string, string>;
 
@@ -208,6 +210,34 @@ export class SchoolsService {
   }
 
   private async upsertCsvRow(row: CsvRow, actorId?: string) {
+    if (isCatalogRow(row)) {
+      const mapped = mapCatalogRowToSchool(row);
+      const name = mapped.name;
+      if (!name) return;
+      const kb = findKbByName(name);
+      const id = kb?.id ?? mapped.id;
+      const { id: _m, ...base } = mapped;
+      let kbRest: Record<string, unknown> = {};
+      if (kb) {
+        const { id: _kb, ...rest } = mapKbToSchoolFields(kb);
+        kbRest = rest;
+      }
+      const data = { ...kbRest, ...base } as Prisma.SchoolUpdateInput;
+      delete (data as { id?: string }).id;
+      await this.prisma.school.upsert({
+        where: { id },
+        create: { ...(data as Prisma.SchoolCreateInput), id },
+        update: data,
+      });
+      await this.prisma.schoolChangeLog.create({
+        data: {
+          schoolId: id,
+          actorId,
+          summary: 'Imported from universities catalog',
+        },
+      });
+      return;
+    }
     const name = row['INSTITUTION']?.trim();
     if (!name) return;
     const kb = findKbByName(name);
@@ -263,9 +293,20 @@ export class SchoolsService {
     return this.confirmCsvText(text, actorId);
   }
 
-  /** Default path: repo root universities_main.csv (sibling of api/). */
+  /** Default: api/data/universities_catalog.csv (Render-safe), then repo-root fallbacks */
   async importDefaultCsv(actorId?: string) {
-    const path = join(process.cwd(), '..', 'universities_main.csv');
+    const candidates = [
+      join(process.cwd(), 'data', 'universities_catalog.csv'),
+      join(process.cwd(), 'data', 'universities_main.csv'),
+      join(process.cwd(), '..', 'universities_catalog.csv'),
+      join(process.cwd(), '..', 'universities_main.csv'),
+    ];
+    const path = candidates.find((p) => existsSync(p));
+    if (!path) {
+      throw new BadRequestException(
+        'No schools CSV found. Add api/data/universities_catalog.csv',
+      );
+    }
     return this.importFromCsvPath(path, actorId);
   }
 

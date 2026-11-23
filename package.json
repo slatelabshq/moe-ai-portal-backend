@@ -22,6 +22,8 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "import:universities": "ts-node -r tsconfig-paths/register scripts/import-universities.ts",
+    "migrate:catalog": "ts-node -r tsconfig-paths/register scripts/migrate-universities-catalog.ts",
+    "enrich:catalog": "ts-node -r tsconfig-paths/register scripts/enrich-universities-web.ts",
     "enrich:data-js": "ts-node -r tsconfig-paths/register scripts/enrich-from-data-js.ts",
     "seed:partners": "ts-node -r tsconfig-paths/register scripts/seed-partners-data-js.ts"
   },
