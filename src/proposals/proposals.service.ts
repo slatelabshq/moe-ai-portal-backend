@@ -25,7 +25,7 @@ export class ProposalsService {
       where,
       orderBy: { updatedAt: 'desc' },
       include: {
-        student: { select: { id: true, name: true, service: true } },
+        student: { select: { id: true, name: true, service: true, stage: true, phone: true } },
       },
     });
     return { items, total: items.length };
@@ -111,16 +111,18 @@ export class ProposalsService {
         },
       },
     });
-    if (!p || p.status === 'Draft') {
+    if (!p) {
       throw new NotFoundException('Proposal not available');
     }
-    await this.prisma.proposal.update({
-      where: { id },
-      data: {
-        openCount: { increment: 1 },
-        status: p.status === 'Sent' ? 'Viewed' : p.status,
-      },
-    });
+    if (p.status !== 'Draft') {
+      await this.prisma.proposal.update({
+        where: { id },
+        data: {
+          openCount: { increment: 1 },
+          status: p.status === 'Sent' ? 'Viewed' : p.status,
+        },
+      });
+    }
     const schools = p.schoolIds.length
       ? await this.prisma.school.findMany({
           where: { id: { in: p.schoolIds } },

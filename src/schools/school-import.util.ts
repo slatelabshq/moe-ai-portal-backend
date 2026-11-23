@@ -50,6 +50,31 @@ export function defaultStatus(): PartnerStatus {
   return 'Active';
 }
 
+export type InstitutionPreview = {
+  line: number;
+  name: string;
+  country: string;
+  fees: string;
+  partnership: PartnershipType;
+  error?: string;
+};
+
+/** Map one universities_main.csv row for preview. Does not write. */
+export function previewInstitutionRow(
+  row: Record<string, string>,
+  line: number,
+): InstitutionPreview {
+  const name = row['INSTITUTION']?.trim() ?? '';
+  return {
+    line,
+    name,
+    country: row['COUNTRY']?.trim() ?? '',
+    fees: row['INTERNATIONAL HEADLINE']?.trim() ?? '',
+    partnership: listedInToPartnership(row['LISTED IN']),
+    error: name ? undefined : 'Missing institution name',
+  };
+}
+
 /** Rough fee extraction from headline text → USD annual band (prototype parity). */
 export function parseFeeUsdBand(headline: string | undefined): {
   lo?: number;

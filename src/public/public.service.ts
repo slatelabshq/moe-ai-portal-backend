@@ -41,10 +41,12 @@ export class PublicService {
         name: dto.name,
         phone: dto.phone,
         service: dto.service ?? "Bachelor's",
+        destinations: dto.destinations ?? [],
+        formType: dto.formType ?? 'General',
         counsellorId: counsellor.id,
         application: {
-          email: dto.email,
-          comment: dto.comment,
+          ...(dto.application ?? {}),
+          ...(dto.email ? { email: dto.email } : {}),
         },
         stage,
         stageHistory: {

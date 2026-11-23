@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -14,7 +15,10 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthUser } from '../auth/auth-user';
 import { CreateNoteDto } from './dto/create-note.dto';
 import { CreateStudentDto } from './dto/create-student.dto';
+import { AssignCounsellorDto } from './dto/assign-counsellor.dto';
+import { AssignManyDto } from './dto/assign-many.dto';
 import { UpdateStageDto } from './dto/update-stage.dto';
+import { UpdateStudentDto } from './dto/update-student.dto';
 import { SearchService } from '../search/search.service';
 import { StudentsService } from './students.service';
 import { stageLabel } from './stages';
@@ -44,6 +48,11 @@ export class StudentsController {
     };
   }
 
+  @Post('assign')
+  assignMany(@Body() dto: AssignManyDto, @CurrentUser() user: AuthUser) {
+    return this.students.assignMany(dto, user);
+  }
+
   @Get(':id')
   one(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.students.findOne(id, user);
@@ -52,6 +61,29 @@ export class StudentsController {
   @Post()
   create(@Body() dto: CreateStudentDto, @CurrentUser() user: AuthUser) {
     return this.students.create(dto, user);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.students.remove(id, user);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateStudentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.students.update(id, dto, user);
+  }
+
+  @Patch(':id/counsellor')
+  assignCounsellor(
+    @Param('id') id: string,
+    @Body() dto: AssignCounsellorDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.students.assignCounsellor(id, dto, user);
   }
 
   @Patch(':id/stage')

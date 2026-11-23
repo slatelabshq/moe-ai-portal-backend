@@ -9,35 +9,8 @@ import { hash } from 'bcryptjs';
 import { randomBytes } from 'crypto';
 import { AuthUser } from '../auth/auth-user';
 import { PrismaService } from '../prisma/prisma.service';
+import { ROLE_PERMISSIONS } from '../auth/role-permissions';
 import { CreateAccessRequestDto } from './dto/create-access-request.dto';
-
-const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
-  Counsellor: [
-    'students',
-    'search',
-    'compare',
-    'proposals',
-    'pipeline',
-    'brand',
-  ],
-  Agent: ['students', 'search', 'compare', 'proposals', 'pipeline', 'brand'],
-  BD: ['schools', 'addschool', 'partners'],
-  Admin: [
-    'overview',
-    'admissions',
-    'schools',
-    'addschool',
-    'partners',
-    'assign',
-    'access',
-    'students',
-    'search',
-    'compare',
-    'proposals',
-    'pipeline',
-    'brand',
-  ],
-};
 
 @Injectable()
 export class AccessService {
@@ -88,6 +61,7 @@ export class AccessService {
           agency: req.agency,
           permissions: ROLE_PERMISSIONS[role],
           applySlug: req.email.split('@')[0],
+          mustChangePassword: true,
         },
       });
       await tx.accessRequest.update({
@@ -107,5 +81,25 @@ export class AccessService {
       email: created.email,
       temporaryPassword: tempPassword,
     };
+  }
+
+  async decline(id: string, user: AuthUser) {
+    if (user.role !== UserRole.Admin) throw new ForbiddenException();
+    const req = await this.prisma.accessRequest.findUnique({ where: { id } });
+    if (!req) throw new NotFoundException();
+    if (req.status !== 'pending') {
+      throw new BadRequestException('Request already processed.');
+    }
+    await this.prisma.accessRequest.update({
+      where: { id },
+      data: { status: 'declined' },
+    });
+    await this.prisma.auditEvent.create({
+      data: {
+        actorId: user.id,
+        message: `Declined access for ${req.fullName} (${req.email})`,
+      },
+    });
+    return { ok: true };
   }
 }

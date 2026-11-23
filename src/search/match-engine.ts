@@ -47,6 +47,11 @@ export type MatchOutput = {
   ind: number;
 };
 
+/** How many schools the model is allowed to rank. */
+export const CANDIDATE_LIMIT = 36;
+
+export type RankingSource = 'llm' | 'rules';
+
 const RATE_GBP = 1.27;
 
 function toGbp(usd: number) {
@@ -62,43 +67,38 @@ function fmG(g: number) {
   return `£${Math.round(g).toLocaleString('en')}`;
 }
 
-export function match(kb: KbInst[], p: StudentProfile): MatchOutput {
-  const rem: RemovedRow[] = [];
-  const out: MatchResultRow[] = [];
+function hardRemoval(i: KbInst, p: StudentProfile): string | null {
+  const svc = i.svc ?? [];
+  if (i.status === 'Suspended') return 'is suspended';
+  if (!svc.includes(p.svc)) return `does not offer ${p.svc}`;
+  if (p.ds.length && !(i.ct ?? []).some((c) => p.ds.includes(c)))
+    return 'is not in a chosen destination';
+  if (
+    (p.svc === "Bachelor's" || p.svc === 'Postgraduate') &&
+    p.fac &&
+    !(i.fac ?? []).includes(p.fac)
+  )
+    return `has no ${p.fac} courses in the research`;
+  if (p.svc === 'Pathways' && p.found && i.found && i.found !== p.found)
+    return `offers ${i.found.toLowerCase()} foundations only`;
+  if (
+    p.svc === 'K–12' &&
+    p.cur.length &&
+    (i.cur12 ?? []).length &&
+    !p.cur.some((c) => (i.cur12 ?? []).includes(c))
+  )
+    return `does not teach ${p.cur.join(' or ')}`;
+  return null;
+}
 
-  for (const i of kb) {
-    let r: string | null = null;
-    const svc = i.svc ?? [];
-    if (i.status === 'Suspended') r = 'is suspended';
-    else if (!svc.includes(p.svc)) r = `does not offer ${p.svc}`;
-    else if (p.ds.length && !(i.ct ?? []).some((c) => p.ds.includes(c)))
-      r = 'is not in a chosen destination';
-    else if (
-      (p.svc === "Bachelor's" || p.svc === 'Postgraduate') &&
-      p.fac &&
-      !(i.fac ?? []).includes(p.fac)
-    )
-      r = `has no ${p.fac} courses in the research`;
-    else if (
-      p.svc === 'Pathways' &&
-      p.found &&
-      i.found &&
-      i.found !== p.found
-    )
-      r = `offers ${i.found.toLowerCase()} foundations only`;
-    else if (
-      p.svc === 'K–12' &&
-      p.cur.length &&
-      (i.cur12 ?? []).length &&
-      !p.cur.some((c) => (i.cur12 ?? []).includes(c))
-    )
-      r = `does not teach ${p.cur.join(' or ')}`;
+/** Lowest published fee is more than 50% over the student's budget. */
+function outsideBudgetBand(i: KbInst, p: StudentProfile): boolean {
+  const f = feeOf(i);
+  if (!f || !p.bud) return false;
+  return toGbp(f.lo) > p.bud * 1.5;
+}
 
-    if (r) {
-      rem.push({ n: i.name, r, pt: i.pt });
-      continue;
-    }
-
+function scorePassing(i: KbInst, p: StudentProfile): MatchResultRow {
     const w: string[] = [];
     let v = 50;
 
@@ -176,14 +176,52 @@ export function match(kb: KbInst[], p: StudentProfile): MatchOutput {
       w.push('Inactive partner: check before proposing');
     }
 
-    out.push({
+    return {
       id: i.id,
       pt: i.pt ?? 'Indirect',
       score: Math.max(35, Math.min(98, Math.round(v))),
       why: w,
       inactive: i.status === 'Inactive',
-    });
+    };
+}
+
+function partition(kb: KbInst[], p: StudentProfile) {
+  const rem: RemovedRow[] = [];
+  const out: MatchResultRow[] = [];
+  for (const i of kb) {
+    const r = hardRemoval(i, p);
+    if (r) {
+      rem.push({ n: i.name, r, pt: i.pt });
+      continue;
+    }
+    out.push(scorePassing(i, p));
   }
+  return { rem, out };
+}
+
+/**
+ * Schools that pass service, destination, and level checks.
+ * Fees far above budget are dropped when that still leaves someone to rank.
+ * Inactive partners stay in the list and keep their flag. Always capped.
+ */
+export function candidateShortlist(
+  kb: KbInst[],
+  p: StudentProfile,
+  limit = CANDIDATE_LIMIT,
+): MatchResultRow[] {
+  const { out } = partition(kb, p);
+  const byFee = new Map(kb.map((s) => [s.id, s]));
+  const inBand = out.filter((row) => {
+    const school = byFee.get(row.id);
+    return school ? !outsideBudgetBand(school, p) : true;
+  });
+  const pool = inBand.length ? inBand : out;
+  const by = (a: MatchResultRow, b: MatchResultRow) => b.score - a.score;
+  return pool.sort(by).slice(0, Math.max(1, limit));
+}
+
+export function match(kb: KbInst[], p: StudentProfile): MatchOutput {
+  const { rem, out } = partition(kb, p);
 
   const by = (a: MatchResultRow, b: MatchResultRow) => b.score - a.score;
   const dir = out.filter((x) => x.pt === 'Direct').sort(by);

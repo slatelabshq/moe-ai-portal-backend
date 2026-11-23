@@ -29,4 +29,11 @@ export class AccessController {
   approve(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.access.approve(id, user);
   }
+
+  @Post(':id/decline')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  decline(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.access.decline(id, user);
+  }
 }

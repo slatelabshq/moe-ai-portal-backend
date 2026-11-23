@@ -1,8 +1,10 @@
 import {
+  Body,
   Controller,
   ForbiddenException,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -11,6 +13,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { ImportTextDto, SchoolWriteDto } from './dto/school-write.dto';
 import { SchoolsService } from './schools.service';
 
 @ApiTags('schools')
@@ -35,11 +38,62 @@ export class SchoolsController {
     });
   }
 
+  @Post()
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  create(
+    @CurrentUser() user: { id: string; role: UserRole },
+    @Body() body: SchoolWriteDto,
+  ) {
+    this.assertWriter(user);
+    return this.schools.create(body, user.id);
+  }
+
+  @Post('import/preview')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  previewImport(
+    @CurrentUser() user: { id: string; role: UserRole },
+    @Body() body: ImportTextDto,
+  ) {
+    this.assertWriter(user);
+    return this.schools.previewCsvText(body.text);
+  }
+
+  @Post('import/confirm')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  confirmImport(
+    @CurrentUser() user: { id: string; role: UserRole },
+    @Body() body: ImportTextDto,
+  ) {
+    this.assertWriter(user);
+    return this.schools.confirmCsvText(body.text, user.id);
+  }
+
   @Get(':id')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   one(@Param('id') id: string) {
     return this.schools.findOne(id);
+  }
+
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  update(
+    @CurrentUser() user: { id: string; role: UserRole },
+    @Param('id') id: string,
+    @Body() body: SchoolWriteDto,
+  ) {
+    this.assertWriter(user);
+    return this.schools.update(id, body, user.id);
+  }
+
+  private assertWriter(user: { role: UserRole }) {
+    if (user.role !== UserRole.Admin && user.role !== UserRole.BD) {
+      throw new ForbiddenException();
+    }
   }
 
   @Post('import/csv')

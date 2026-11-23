@@ -1,6 +1,16 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { User } from '@prisma/client';
 import { AuthService } from './auth.service';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { CurrentUser } from './current-user.decorator';
@@ -18,26 +28,29 @@ export class AuthController {
   @Get('me')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  me(
-    @CurrentUser()
-    user: {
-      id: string;
-      email: string;
-      displayName: string;
-      role: string;
-      agency: string | null;
-      permissions: string[];
-      applySlug?: string | null;
-    },
+  me(@CurrentUser() user: User) {
+    return this.auth.serializeUser(user);
+  }
+
+  @Post('change-password')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  changePassword(
+    @CurrentUser() user: User,
+    @Body() dto: ChangePasswordDto,
   ) {
-    return {
-      id: user.id,
-      email: user.email,
-      displayName: user.displayName,
-      role: user.role,
-      agency: user.agency,
-      permissions: user.permissions,
-      applySlug: user.applySlug,
-    };
+    if (!user.mustChangePassword) {
+      throw new ForbiddenException(
+        'Password change is only required after a temporary password sign-in.',
+      );
+    }
+    if (dto.newPassword !== dto.confirmPassword) {
+      throw new BadRequestException('Passwords do not match.');
+    }
+    return this.auth.changePassword(
+      user.id,
+      dto.newPassword,
+      dto.confirmPassword,
+    );
   }
 }

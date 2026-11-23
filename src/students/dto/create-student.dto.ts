@@ -3,6 +3,7 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -48,4 +49,14 @@ export class CreateStudentDto {
   @IsOptional()
   @IsBoolean()
   consultationDone?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  formType?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsObject()
+  application?: Record<string, string>;
 }

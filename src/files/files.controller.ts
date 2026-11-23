@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { CompleteUploadDto } from './dto/complete.dto';
+import { IntakeUploadDto } from './dto/intake.dto';
 import { PresignDto } from './dto/presign.dto';
 import { FilesService } from './files.service';
 
@@ -22,6 +23,13 @@ export class FilesController {
       user.id,
       dto.studentId,
     );
+  }
+
+  @Post('intake')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  intake(@Body() dto: IntakeUploadDto, @CurrentUser() user: { id: string }) {
+    return this.files.intakeUpload(dto, user.id);
   }
 
   @Post(':id/complete')

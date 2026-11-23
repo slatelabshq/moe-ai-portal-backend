@@ -2,44 +2,165 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 export type IntakeProfile = {
+  name?: string;
+  phone?: string;
+  email?: string;
   service?: string;
   faculty?: string;
   destinations?: string[];
   budgetUsd?: number;
   curriculum?: string[];
+  yearGroup?: string;
+  sport?: string;
+  boarding?: string;
+  subject?: string;
+  foundationType?: string;
+  summerType?: string;
+  formType?: string;
   summary?: string;
+  application?: Record<string, string>;
 };
+
+const INTAKE_KEYS =
+  'name, phone, email, service (one of Summer, K–12, Pathways, Sports Pathways, Bachelor\'s, Postgraduate), faculty, destinations (string array of countries), budgetUsd (number, yearly, or null), curriculum (string array), yearGroup, sport, boarding, subject, foundationType, summerType, formType (General, School fair, Sports, Premium agent, or Agent), summary (one sentence), application (object of extra strings: studentEmail, dateOfBirth, nationality, gender, currentClass, parentName, parentSalutation, parentRelationship, parentEmail, parentPhone, courseInterest, intake, additionalInterest, leadStatus, preferredCountry, notes).';
+
+/**
+ * Vision model id from Groq docs (Images and Vision, model qwen/qwen3.8-27b).
+ * Confirmed on console.groq.com/docs/vision — this is the slug the product asked for.
+ */
+export const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
 
 @Injectable()
 export class GroqService {
   private readonly log = new Logger(GroqService.name);
   private readonly apiKey: string | undefined;
-  private readonly model: string;
+  private readonly textModel: string;
 
   constructor(config: ConfigService) {
     this.apiKey = config.get<string>('GROQ_API_KEY');
-    this.model = config.get<string>('GROQ_MODEL') ?? 'llama-3.3-70b-versatile';
+    // llama-3.3-70b-versatile is no longer on this Groq account (404).
+    // openai/gpt-oss-120b is the listed replacement for removed Llama text models.
+    this.textModel = config.get<string>('GROQ_MODEL') ?? 'openai/gpt-oss-120b';
   }
 
   get configured() {
     return Boolean(this.apiKey);
   }
 
+  /**
+   * Turn the counsellor's words into countries, a USD budget, and subject
+   * words. Does not see the school list.
+   */
+  async interpretStudent(input: {
+    student: Record<string, unknown>;
+    knownCountries: string[];
+  }): Promise<string | null> {
+    if (!this.apiKey) return null;
+    const system = [
+      'You interpret one student for a school search. Reply with JSON only:',
+      '{"countries":["string"],"facultyTerms":["string"],"budgetUsd":0}',
+      'countries: pick from knownCountries. Expand regions. Europe includes UK, Ireland, France, Germany, Netherlands, Spain, Italy, Switzerland, and any other European country in the list. UK includes England, Scotland, Wales, Northern Ireland when those strings exist. Asia, Africa, and North America work the same way. If the destination is already a country, return that country. If destination is empty, return an empty array.',
+      'facultyTerms: short words to find in faculty or course names. Medicine or doctor means health, medicine. Computer science means engineering, computing. Business means business, finance, accounting. If faculty and subject are empty, return an empty array.',
+      'budgetUsd: the yearly budget in US dollars as a number. Use the given budgetUsd when it is set. Otherwise null.',
+    ].join('\n');
+    return this.completeRaw(this.textModel, [
+      { role: 'system', content: system },
+      { role: 'user', content: JSON.stringify(input).slice(0, 12000) },
+    ]);
+  }
+
+  /**
+   * Rank a short list of schools that already passed the code filter.
+   */
+  async rankSchoolShortlist(input: {
+    student: Record<string, unknown>;
+    schools: Record<string, unknown>[];
+    /** When true, return only the best fits (used on the full list). */
+    pickBest?: boolean;
+  }): Promise<string | null> {
+    if (!this.apiKey) return null;
+    const system = [
+      'You rank schools that already match this student. Reply with JSON only:',
+      '{"schools":[{"id":"string","score":0,"why":["string"]}]}',
+      'Use ONLY ids from the list. Return the best 12, highest score first.',
+      'score is 0 to 100. why is 2 to 4 short sentences for a family.',
+      'usdLo is the yearly fee in US dollars. Mention how it sits against budgetUsd.',
+      'Prefer Active direct partners when the fit is equal. Say when a school is Inactive.',
+      'Use consultationNotes when they name a real preference or something to avoid.',
+    ].join('\n');
+    return this.completeRaw(this.textModel, [
+      { role: 'system', content: system },
+      {
+        role: 'user',
+        content: JSON.stringify({
+          student: input.student,
+          catalogue: input.schools,
+        }).slice(0, 110000),
+      },
+    ]);
+  }
+
   async extractIntakeProfile(text: string): Promise<IntakeProfile | null> {
     if (!this.apiKey || !text.trim()) return null;
-    const body = {
-      model: this.model,
-      temperature: 0.1,
-      response_format: { type: 'json_object' as const },
-      messages: [
+    return this.complete(
+      this.textModel,
+      [
         {
           role: 'system',
-          content:
-            'Extract a JSON object with keys: service, faculty, destinations (string array), budgetUsd (number), curriculum (string array), summary (one sentence). Use only what is explicit in the document text.',
+          content: `Extract a JSON object with keys: ${INTAKE_KEYS} Use only what is explicit. Parent telephone is phone when the student has no number. Map Medicine or medical courses to faculty "Health & Medicine". School-fair or Year 11 / sixth-form profiles are service "K–12" unless the document is clearly an undergraduate application.`,
         },
-        { role: 'user', content: text.slice(0, 12000) },
+        { role: 'user', content: text.slice(0, 14000) },
       ],
-    };
+    );
+  }
+
+  /** Image or scanned-page bytes as base64 (no data-URL prefix). */
+  async extractIntakeFromImage(
+    base64: string,
+    mimeType: string,
+  ): Promise<IntakeProfile | null> {
+    if (!this.apiKey || !base64) return null;
+    const mime = mimeType || 'image/jpeg';
+    return this.complete(GROQ_VISION_MODEL, [
+      {
+        role: 'system',
+        content: `You read student application photos and scans. Extract a JSON object with keys: ${INTAKE_KEYS} Use only what is visible. Parent telephone is phone when the student has no number. Map Medicine to faculty "Health & Medicine".`,
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: 'Extract the student profile fields from this document image.',
+          },
+          {
+            type: 'image_url',
+            image_url: { url: `data:${mime};base64,${base64}` },
+          },
+        ],
+      },
+    ]);
+  }
+
+  private async complete(
+    model: string,
+    messages: unknown[],
+  ): Promise<IntakeProfile | null> {
+    const raw = await this.completeRaw(model, messages);
+    if (!raw) return null;
+    try {
+      const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+      return JSON.parse(cleaned) as IntakeProfile;
+    } catch (e) {
+      this.log.warn(`Groq JSON: ${e instanceof Error ? e.message : 'parse failed'}`);
+      return null;
+    }
+  }
+
+  private async completeRaw(
+    model: string,
+    messages: unknown[],
+  ): Promise<string | null> {
     try {
       const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
@@ -47,20 +168,23 @@ export class GroqService {
           Authorization: `Bearer ${this.apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          response_format: { type: 'json_object' },
+          messages,
+        }),
       });
       if (!res.ok) {
-        this.log.warn(`Groq HTTP ${res.status}`);
+        this.log.warn(`Groq HTTP ${res.status} model=${model}`);
         return null;
       }
       const json = (await res.json()) as {
         choices?: { message?: { content?: string } }[];
       };
-      const raw = json.choices?.[0]?.message?.content;
-      if (!raw) return null;
-      return JSON.parse(raw) as IntakeProfile;
+      return json.choices?.[0]?.message?.content ?? null;
     } catch (e) {
-      this.log.warn(`Groq error: ${e instanceof Error ? e.message : e}`);
+      this.log.warn(`Groq error: ${e instanceof Error ? e.message : 'request failed'}`);
       return null;
     }
   }

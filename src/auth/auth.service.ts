@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   UnauthorizedException,
   OnModuleInit,
@@ -71,11 +72,16 @@ export class AuthService implements OnModuleInit {
 
   async validateUser(email: string, password: string): Promise<User> {
     const user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user || !user.active) {
+    if (!user) {
       throw new UnauthorizedException('Invalid email or password.');
     }
     const ok = await compare(password, user.passwordHash);
     if (!ok) throw new UnauthorizedException('Invalid email or password.');
+    if (!user.active) {
+      throw new UnauthorizedException(
+        'This account has been removed. Contact an administrator if you need access.',
+      );
+    }
     await this.prisma.user.update({
       where: { id: user.id },
       data: { lastSeenAt: new Date() },
@@ -100,7 +106,40 @@ export class AuthService implements OnModuleInit {
         role: user.role,
         agency: user.agency,
         permissions: user.permissions,
+        applySlug: user.applySlug,
+        mustChangePassword: user.mustChangePassword,
       },
+    };
+  }
+
+  async changePassword(
+    userId: string,
+    newPassword: string,
+    confirmPassword: string,
+  ) {
+    if (newPassword !== confirmPassword) {
+      throw new BadRequestException('Passwords do not match.');
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash: await hash(newPassword, 10),
+        mustChangePassword: false,
+      },
+    });
+    return { ok: true };
+  }
+
+  serializeUser(user: User) {
+    return {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      role: user.role,
+      agency: user.agency,
+      permissions: user.permissions,
+      applySlug: user.applySlug,
+      mustChangePassword: user.mustChangePassword,
     };
   }
 
