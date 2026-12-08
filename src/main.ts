@@ -8,7 +8,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bodyParser: false,
   });
-  app.useBodyParser('json', { limit: '20mb' });
+  app.useBodyParser('json', { limit: '40mb' });
   app.useBodyParser('urlencoded', { extended: true, limit: '20mb' });
 
   app.setGlobalPrefix('api/v1', { exclude: ['health'] });

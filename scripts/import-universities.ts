@@ -6,15 +6,15 @@ import { join } from 'path';
 
 function defaultCsvPath(): string {
   const candidates = [
-    join(process.cwd(), 'data', 'universities_catalog.csv'),
-    join(process.cwd(), 'data', 'universities_main.csv'),
-    join(process.cwd(), '..', 'universities_catalog.csv'),
-    join(process.cwd(), '..', 'universities_main.csv'),
+    join(process.cwd(), 'data', 'universities_ai_portal.csv'),
+    join(process.cwd(), 'api', 'data', 'universities_ai_portal.csv'),
+    join(process.cwd(), 'universities_ai_portal.csv'),
+    join(process.cwd(), '..', 'universities_ai_portal.csv'),
   ];
   const found = candidates.find((p) => existsSync(p));
   if (!found) {
     throw new Error(
-      'No CSV found. Copy universities_catalog.csv to api/data/',
+      'No CSV found. Add universities_ai_portal.csv to api/data/',
     );
   }
   return found;

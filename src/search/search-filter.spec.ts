@@ -27,7 +27,7 @@ describe('search filter', () => {
   });
 
   it('converts a GBP fee into USD', () => {
-    expect(yearlyFeeUsd(school)).toBe(25400);
+    expect(yearlyFeeUsd(school)).toBe(Math.round(20000 / 0.7703));
   });
 
   it('keeps a UK medicine school when Europe was expanded to UK', () => {

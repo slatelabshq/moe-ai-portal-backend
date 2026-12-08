@@ -1,4 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -9,7 +10,9 @@ import {
   Max,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { StudentDocumentDto } from '../../files/dto/student-document.dto';
 
 export class CreateStudentDto {
   @ApiPropertyOptional()
@@ -59,4 +62,10 @@ export class CreateStudentDto {
   @IsOptional()
   @IsObject()
   application?: Record<string, string>;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => StudentDocumentDto)
+  documents?: StudentDocumentDto[];
 }

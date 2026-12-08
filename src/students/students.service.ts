@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, UserRole } from '@prisma/client';
 import { AuthUser } from '../auth/auth-user';
+import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AssignCounsellorDto } from './dto/assign-counsellor.dto';
 import { AssignManyDto } from './dto/assign-many.dto';
@@ -16,7 +17,10 @@ import { stageLabel } from './stages';
 
 @Injectable()
 export class StudentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly files: FilesService,
+  ) {}
 
   private canAccess(studentCounsellorId: string | null, user: AuthUser) {
     if (user.role === UserRole.Admin) return true;
@@ -74,7 +78,7 @@ export class StudentsService {
 
   async create(dto: CreateStudentDto, user: AuthUser) {
     const stage = dto.stage ?? 0;
-    return this.prisma.student.create({
+    const student = await this.prisma.student.create({
       data: {
         name: dto.name,
         phone: dto.phone,
@@ -87,6 +91,7 @@ export class StudentsService {
         ...(dto.application && Object.keys(dto.application).length
           ? { application: dto.application as Prisma.InputJsonValue }
           : {}),
+        faculty: courseFromApplication(dto.application),
         counsellorId: user.id,
         stageHistory: {
           create: {
@@ -97,6 +102,10 @@ export class StudentsService {
         },
       },
     });
+    if (dto.documents?.length) {
+      await this.files.saveStudentFiles(student.id, dto.documents, user.id);
+    }
+    return student;
   }
 
   async updateStage(
@@ -172,6 +181,9 @@ export class StudentsService {
           ? { destinations: dto.destinations }
           : {}),
         ...(dto.budgetUsd !== undefined ? { budgetUsd: dto.budgetUsd } : {}),
+        ...(dto.budgetCurrency !== undefined
+          ? { budgetCurrency: dto.budgetCurrency }
+          : {}),
         ...(dto.yearGroup !== undefined ? { yearGroup: dto.yearGroup } : {}),
         ...(dto.sport !== undefined ? { sport: dto.sport } : {}),
         ...(dto.formType !== undefined ? { formType: dto.formType } : {}),
@@ -291,4 +303,9 @@ export class StudentsService {
       },
     });
   }
+}
+
+function courseFromApplication(application?: Record<string, string> | null) {
+  const course = application?.course?.trim() || application?.courseInterest?.trim();
+  return course || null;
 }

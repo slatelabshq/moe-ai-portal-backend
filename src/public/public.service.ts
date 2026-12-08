@@ -1,11 +1,15 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { stageLabel } from '../students/stages';
 import { PublicApplyDto } from './dto/public-apply.dto';
 
 @Injectable()
 export class PublicService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly files: FilesService,
+  ) {}
 
   async resolveCounsellorToken(token: string) {
     const bySlug = await this.prisma.user.findFirst({
@@ -48,6 +52,10 @@ export class PublicService {
           ...(dto.application ?? {}),
           ...(dto.email ? { email: dto.email } : {}),
         },
+        faculty:
+          dto.application?.course?.trim() ||
+          dto.application?.courseInterest?.trim() ||
+          null,
         stage,
         stageHistory: {
           create: {
@@ -58,6 +66,9 @@ export class PublicService {
         },
       },
     });
+    if (dto.documents?.length) {
+      await this.files.saveStudentFiles(student.id, dto.documents, counsellor.id);
+    }
     return { studentId: student.id, counsellor: counsellor.displayName };
   }
 }

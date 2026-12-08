@@ -25,13 +25,51 @@ import {
   loadKbFromDataJs,
   mapKbToSchoolFields,
 } from './load-kb';
-import { isCatalogRow, mapCatalogRowToSchool } from './catalog-map';
+import {
+  isAiPortalRow,
+  isCatalogRow,
+  mapAiPortalRow,
+  mapCatalogRowToSchool,
+} from './catalog-map';
+import {
+  fieldsFromHtmlProfile,
+  loadHtmlProfiles,
+  matchHtmlProfile,
+  type HtmlProfile,
+} from './html-profiles';
 
 type CsvRow = Record<string, string>;
 
+function portalCsvCandidates(): string[] {
+  return [
+    join(process.cwd(), 'data', 'universities_ai_portal.csv'),
+    join(process.cwd(), 'api', 'data', 'universities_ai_portal.csv'),
+    join(process.cwd(), 'universities_ai_portal.csv'),
+    join(process.cwd(), '..', 'universities_ai_portal.csv'),
+  ];
+}
+
+function detailDirCandidates(): string[] {
+  return [
+    join(process.cwd(), 'data', 'universities_detailed'),
+    join(process.cwd(), 'api', 'data', 'universities_detailed'),
+    join(process.cwd(), '..', 'api', 'data', 'universities_detailed'),
+  ];
+}
+
 @Injectable()
 export class SchoolsService {
+  private htmlProfiles: HtmlProfile[] | null = null;
+  private researchMatches = 0;
+
   constructor(private readonly prisma: PrismaService) {}
+
+  private researchProfiles(): HtmlProfile[] {
+    if (this.htmlProfiles) return this.htmlProfiles;
+    const dir = detailDirCandidates().find((path) => existsSync(path));
+    this.htmlProfiles = dir ? loadHtmlProfiles(dir) : [];
+    return this.htmlProfiles;
+  }
 
   async findAll(params?: {
     q?: string;
@@ -190,8 +228,9 @@ export class SchoolsService {
     const rows = this.parseCsv(text);
     let upserted = 0;
     let skipped = 0;
+    this.researchMatches = 0;
     for (const row of rows) {
-      const name = row['INSTITUTION']?.trim();
+      const name = (row.university_name ?? row['INSTITUTION'])?.trim();
       if (!name) {
         skipped++;
         continue;
@@ -199,7 +238,12 @@ export class SchoolsService {
       await this.upsertCsvRow(row, actorId);
       upserted++;
     }
-    return { upserted, skipped, totalRows: rows.length };
+    return {
+      upserted,
+      skipped,
+      totalRows: rows.length,
+      withResearch: this.researchMatches,
+    };
   }
 
   /** Strip UTF-8 BOM and normalize first header cell when CSV starts with `#`. */
@@ -210,8 +254,10 @@ export class SchoolsService {
   }
 
   private async upsertCsvRow(row: CsvRow, actorId?: string) {
-    if (isCatalogRow(row)) {
-      const mapped = mapCatalogRowToSchool(row);
+    if (isAiPortalRow(row) || isCatalogRow(row)) {
+      const mapped = isAiPortalRow(row)
+        ? mapAiPortalRow(row)
+        : mapCatalogRowToSchool(row);
       const name = mapped.name;
       if (!name) return;
       const kb = findKbByName(name);
@@ -224,6 +270,7 @@ export class SchoolsService {
       }
       const data = { ...kbRest, ...base } as Prisma.SchoolUpdateInput;
       delete (data as { id?: string }).id;
+      this.mergeResearch(data, name, row);
       await this.prisma.school.upsert({
         where: { id },
         create: { ...(data as Prisma.SchoolCreateInput), id },
@@ -233,7 +280,7 @@ export class SchoolsService {
         data: {
           schoolId: id,
           actorId,
-          summary: 'Imported from universities catalog',
+          summary: 'Imported from universities list',
         },
       });
       return;
@@ -271,10 +318,12 @@ export class SchoolsService {
           localFeeHeadline: csvData.localFeeHeadline,
         }
       : csvData;
+    this.mergeResearch(data, name, row);
+    delete (data as { id?: string }).id;
 
     await this.prisma.school.upsert({
       where: { id },
-      create: { id, ...data },
+      create: { ...(data as Prisma.SchoolCreateInput), id },
       update: data,
     });
 
@@ -293,18 +342,39 @@ export class SchoolsService {
     return this.confirmCsvText(text, actorId);
   }
 
-  /** Default: api/data/universities_catalog.csv (Render-safe), then repo-root fallbacks */
+  /** Attach a matching HTML research sheet. CSV fees and website stay as published. */
+  private mergeResearch(
+    data: Prisma.SchoolUpdateInput,
+    name: string,
+    row: CsvRow,
+  ) {
+    const profile = matchHtmlProfile(this.researchProfiles(), name, {
+      level: row.education_level ?? row.LEVEL,
+      city: row.city ?? row.LOCATION,
+    });
+    if (!profile) return;
+    const feeLo = typeof data.feeLo === 'number' ? data.feeLo : null;
+    const verifyLink = typeof data.verifyLink === 'string' ? data.verifyLink : null;
+    const merged = fieldsFromHtmlProfile(profile, {
+      city: row.city ?? (typeof data.location === 'string' ? data.location : null),
+      feeLo,
+      verifyLink,
+    });
+    Object.assign(data, merged.fields);
+    const raw =
+      data.raw && typeof data.raw === 'object' && !Array.isArray(data.raw)
+        ? (data.raw as Record<string, unknown>)
+        : {};
+    data.raw = { ...raw, profile: merged.profile } as Prisma.InputJsonValue;
+    this.researchMatches++;
+  }
+
+  /** Default file is api/data/universities_ai_portal.csv. */
   async importDefaultCsv(actorId?: string) {
-    const candidates = [
-      join(process.cwd(), 'data', 'universities_catalog.csv'),
-      join(process.cwd(), 'data', 'universities_main.csv'),
-      join(process.cwd(), '..', 'universities_catalog.csv'),
-      join(process.cwd(), '..', 'universities_main.csv'),
-    ];
-    const path = candidates.find((p) => existsSync(p));
+    const path = portalCsvCandidates().find((p) => existsSync(p));
     if (!path) {
       throw new BadRequestException(
-        'No schools CSV found. Add api/data/universities_catalog.csv',
+        'No schools CSV found. Add api/data/universities_ai_portal.csv',
       );
     }
     return this.importFromCsvPath(path, actorId);

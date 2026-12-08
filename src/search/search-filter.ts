@@ -4,14 +4,17 @@ export type SearchIntent = {
   budgetUsd: number | null;
 };
 
+/** Mid-market, 7 Dec 2026. USD per 1 unit. */
 const USD_PER_UNIT: Record<string, number> = {
   USD: 1,
-  GBP: 1.27,
-  EUR: 1.08,
-  CAD: 0.73,
+  EUR: 1 / 0.9242,
+  GBP: 1 / 0.7703,
+  NGN: 1 / 1363.64,
+  CAD: 0.72,
   AUD: 0.66,
-  NZD: 0.6,
+  NZD: 0.58,
   CHF: 1.13,
+  AED: 1 / 3.6725,
 };
 
 export function parseSearchIntent(raw: string): SearchIntent | null {
@@ -58,7 +61,9 @@ export type FilterableSchool = {
   id: string;
   status: string;
   countries: string[];
+  continent?: string | null;
   location: string | null;
+  tuitionPeriod?: string | null;
   faculties: string[];
   courses: string[];
   services: string[];
@@ -94,6 +99,10 @@ export function filterSchools<T extends FilterableSchool>(
   if (intent.budgetUsd) {
     const cap = intent.budgetUsd * 1.2;
     const byFee = pool.filter((s) => {
+      const period = (s.tuitionPeriod ?? 'year').toLowerCase();
+      if (period !== 'year' && period !== 'semester' && period !== 'term') {
+        return true;
+      }
       const usd = yearlyFeeUsd(s);
       return usd == null || usd <= cap;
     });
@@ -106,6 +115,7 @@ export function filterSchools<T extends FilterableSchool>(
 function placeMatches(school: FilterableSchool, wanted: string[]): boolean {
   const places = [
     ...school.countries,
+    school.continent ?? '',
     school.location ?? '',
   ].map((c) => c.toLowerCase());
   return wanted.some((w) =>

@@ -1,4 +1,6 @@
-import { IsArray, IsObject, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsArray, IsObject, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { StudentDocumentDto } from '../../files/dto/student-document.dto';
 
 export class PublicApplyDto {
   @IsString()
@@ -28,4 +30,10 @@ export class PublicApplyDto {
   @IsOptional()
   @IsObject()
   application?: Record<string, string>;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => StudentDocumentDto)
+  documents?: StudentDocumentDto[];
 }

@@ -34,8 +34,12 @@ export class UpdateStudentDto {
 
   @IsOptional()
   @IsInt()
-  @Min(1000)
+  @Min(1)
   budgetUsd?: number;
+
+  @IsOptional()
+  @IsString()
+  budgetCurrency?: string;
 
   @IsOptional()
   @IsBoolean()

@@ -84,7 +84,7 @@ export class GroqService {
       '{"schools":[{"id":"string","score":0,"why":["string"]}]}',
       'Use ONLY ids from the list. Return the best 12, highest score first.',
       'score is 0 to 100. why is 2 to 4 short sentences for a family.',
-      'usdLo is the yearly fee in US dollars. Mention how it sits against budgetUsd.',
+      'Every money amount you write must use displayCurrency only. The budget and each school fee are already in that currency. Do not mention US dollars, or any other currency, unless displayCurrency is USD.',
       'Prefer Active direct partners when the fit is equal. Say when a school is Inactive.',
       'Use consultationNotes when they name a real preference or something to avoid.',
     ].join('\n');
@@ -97,6 +97,23 @@ export class GroqService {
           catalogue: input.schools,
         }).slice(0, 110000),
       },
+    ]);
+  }
+
+  async familySchoolNotes(schools: Record<string, unknown>[]): Promise<string | null> {
+    if (!this.apiKey || !schools.length) return null;
+    return this.completeRaw(this.textModel, [
+      {
+        role: 'system',
+        content: [
+          'Write a short note for a family about each school. Reply with JSON only:',
+          '{"blurbs":[{"id":"string","text":"string"}]}',
+          'Each text is two sentences. Use only the facts given. Do not invent rankings, scholarships, deadlines, or fees.',
+          'Mention the place and one or two real programmes when they are listed.',
+          'If a fee is given, you may repeat that figure. Do not convert currency.',
+        ].join('\n'),
+      },
+      { role: 'user', content: JSON.stringify({ schools }).slice(0, 24000) },
     ]);
   }
 

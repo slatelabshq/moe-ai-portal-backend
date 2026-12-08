@@ -127,6 +127,116 @@ export function parseIntlFeeNative(headline: string | undefined): {
   };
 }
 
+/** Mid-market, 7 Dec 2026. USD per 1 unit. */
+const USD_PER_UNIT: Record<string, number> = {
+  USD: 1,
+  EUR: 1 / 0.9242,
+  GBP: 1 / 0.7703,
+  NGN: 1 / 1363.64,
+  CAD: 0.72,
+  AUD: 0.66,
+  NZD: 0.58,
+  CHF: 1.13,
+  AED: 1 / 3.6725,
+};
+
+/** "9,000." or "Not published" → number or null. */
+export function parseCatalogAmount(value: string | undefined): number | null {
+  if (!value?.trim()) return null;
+  const s = value.trim();
+  if (/not published|open-ended|not found|unknown/i.test(s)) return null;
+  const n = Number(s.replace(/,/g, '').replace(/\.$/, ''));
+  if (!Number.isFinite(n)) return null;
+  return Math.round(n);
+}
+
+export function servicesFromEducationLevel(level: string | undefined): string[] {
+  if (!level?.trim()) return ["Bachelor's"];
+  const out = new Set<string>();
+  for (const part of level.split(';')) {
+    const l = part.trim().toLowerCase();
+    if (!l) continue;
+    if (l.includes('summer')) out.add('Summer');
+    else if (
+      l.includes('secondary') ||
+      l.includes('primary') ||
+      l.includes('k-12') ||
+      l.includes('k–12')
+    )
+      out.add('K–12');
+    else if (l.includes('foundation') || l.includes('pathway') || l.includes('language') || l.includes('diploma'))
+      out.add('Pathways');
+    else if (
+      l.includes('postgraduate') ||
+      l.includes('doctorate') ||
+      l.includes('professional')
+    )
+      out.add('Postgraduate');
+    else if (l.includes('undergraduate') || l.includes('bachelor'))
+      out.add("Bachelor's");
+  }
+  if (!out.size) out.add("Bachelor's");
+  return [...out];
+}
+
+export function isAiPortalRow(row: Record<string, string>): boolean {
+  return Boolean(row.university_name?.trim() && row.continent !== undefined);
+}
+
+export function mapAiPortalRow(row: Record<string, string>) {
+  const name = row.university_name.trim();
+  const partnership: PartnershipType =
+    row.partnership?.trim().toLowerCase() === 'direct' ? 'Direct' : 'Indirect';
+  const programmes = (row.programmes_offered ?? '')
+    .split(';')
+    .map((p) => p.trim())
+    .filter((p) => p && !/^unknown/i.test(p));
+  const currencyRaw = row.currency?.trim() ?? '';
+  const currency = /not published/i.test(currencyRaw) ? null : currencyRaw || null;
+  const periodRaw = row.tuition_period?.trim() ?? '';
+  const tuitionPeriod = /not published/i.test(periodRaw) ? null : periodRaw || null;
+  const lo = parseCatalogAmount(row.intl_tuition_low);
+  const hi = parseCatalogAmount(row.intl_tuition_high) ?? lo;
+  const rate = currency ? (USD_PER_UNIT[currency.toUpperCase()] ?? 1) : 1;
+  const website = row.website_url?.trim() ?? '';
+  const living = row.living_cost_estimate?.trim() ?? '';
+  return {
+    id: slugifyId(name),
+    name,
+    partnership,
+    status: defaultStatus() as PartnerStatus,
+    continent: row.continent?.trim() || null,
+    countries: parseCountries(row.country),
+    location: row.city?.trim() || null,
+    level: row.education_level?.trim() || null,
+    courses: programmes,
+    faculties: programmes.filter((p) =>
+      /medicine|law|engineering|business|health|computer|nursing|pharmacy|dentistry|psychology/i.test(
+        p,
+      ),
+    ),
+    services: servicesFromEducationLevel(row.education_level),
+    intlFeeHeadline:
+      lo != null && currency
+        ? `${currency} ${lo.toLocaleString('en-GB')}${
+            hi != null && hi !== lo ? `–${hi.toLocaleString('en-GB')}` : ''
+          }${tuitionPeriod ? ` per ${tuitionPeriod}` : ''}`
+        : null,
+    verifyLink: website.startsWith('http') ? website : null,
+    feeCurrency: currency,
+    tuitionPeriod,
+    livingCostNote: living || null,
+    feeLo: lo,
+    feeHi: hi,
+    feeUsdLo: lo != null ? Math.round(lo * rate) : null,
+    feeUsdHi: hi != null ? Math.round(hi * rate) : null,
+    confidenceScore: lo != null ? 90 : 55,
+    dataConfidence: lo != null ? 'From universities_ai_portal.csv' : 'Fee not published',
+    listedIn: partnership === 'Direct' ? 'Your list' : null,
+    raw: row as unknown as Record<string, string>,
+  };
+}
+
 export function isCatalogRow(row: Record<string, string>): boolean {
   return (
     Boolean(row.university_name?.trim()) &&

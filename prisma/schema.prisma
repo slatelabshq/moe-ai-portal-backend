@@ -66,6 +66,7 @@ model School {
   partnership     PartnershipType @default(Indirect)
   status          PartnerStatus   @default(Active)
   countries       String[]        @default([])
+  continent       String?
   location        String?
   level           String?
   localFeeHeadline String?
@@ -80,6 +81,8 @@ model School {
   memberships      String[]       @default([])
   schoolGroup      String?
   feeCurrency      String?
+  tuitionPeriod    String?
+  livingCostNote   String?
   feeLo            Int?
   feeHi            Int?
   feeUsdLo         Int?
@@ -122,6 +125,7 @@ model BrandingProfile {
   agency       String?
   signOff      String?
   logoFileId   String?
+  logoOriginalFileId String?
   defaultCover String  @default("oxford-spires-dusk")
 }
 
@@ -147,6 +151,7 @@ model Student {
   sport             String?
   summerType        String?
   budgetUsd         Int            @default(16000)
+  budgetCurrency    String         @default("USD")
   destinations      String[]       @default([])
   stage             Int            @default(0)
   consultationDone  Boolean        @default(false)
@@ -180,6 +185,7 @@ model Proposal {
   message    String   @db.Text
   coverKey   String   @default("oxford-spires-dusk")
   schoolIds  String[] @default([])
+  schoolBlurbs Json?
   status     String   @default("Draft")
   openCount  Int      @default(0)
   sentAt     DateTime?

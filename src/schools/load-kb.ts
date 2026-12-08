@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { PartnershipType, PartnerStatus } from '@prisma/client';
 
@@ -40,6 +40,7 @@ const byName = new Map<string, KbSchool>();
 
 export function loadKbFromDataJs(baseDir = process.cwd()): KbSchool[] {
   const path = join(baseDir, '..', 'js', 'data.js');
+  if (!existsSync(path)) return [];
   const code = readFileSync(path, 'utf8');
   const fn = new Function(
     code.split('const DEST')[0] + '; return KB;',
@@ -53,9 +54,8 @@ export function loadKbFromDataJs(baseDir = process.cwd()): KbSchool[] {
 }
 
 export function findKbByName(name: string): KbSchool | undefined {
-  return byName.get(normalizeName(name)) ?? loadKbFromDataJs().find(
-    (k) => normalizeName(k.name) === normalizeName(name),
-  );
+  if (!byName.size) loadKbFromDataJs();
+  return byName.get(normalizeName(name));
 }
 
 export function kbIdForInstitutionName(name: string, fallbackSlug: string): string {

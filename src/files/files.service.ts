@@ -138,7 +138,67 @@ export class FilesService {
     };
   }
 
-  async presignedDownload(fileId: string) {
+  async storeObject(
+    purpose: string,
+    mimeType: string,
+    bytes: Buffer,
+    uploadedBy?: string,
+  ) {
+    if (!this.client) {
+      throw new BadRequestException(
+        'File storage is not configured. Check the R2 settings on the API.',
+      );
+    }
+    const id = randomUUID();
+    const ext =
+      mimeType === 'image/png'
+        ? 'png'
+        : mimeType === 'image/webp'
+          ? 'webp'
+          : mimeType === 'image/gif'
+            ? 'gif'
+            : mimeType === 'application/pdf'
+              ? 'pdf'
+              : mimeType.includes('word')
+                ? 'docx'
+                : mimeType.startsWith('text/')
+                  ? 'txt'
+                  : mimeType === 'image/jpeg'
+                    ? 'jpg'
+                    : 'bin';
+    const bucketKey = `${purpose}/${id}.${ext}`;
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: bucketKey,
+        Body: bytes,
+        ContentType: mimeType,
+      }),
+    );
+    return this.prisma.fileObject.create({
+      data: {
+        id,
+        bucketKey,
+        purpose,
+        mimeType,
+        sizeBytes: bytes.length,
+        uploadedBy,
+      },
+    });
+  }
+
+  async readStored(fileId: string) {
+    const file = await this.prisma.fileObject.findUnique({ where: { id: fileId } });
+    if (!file) throw new NotFoundException('File not found');
+    if (!this.client) throw new BadRequestException('File storage is not configured.');
+    const obj = await this.client.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: file.bucketKey }),
+    );
+    const bytes = Buffer.from(await obj.Body!.transformToByteArray());
+    return { bytes, mimeType: file.mimeType || 'image/png' };
+  }
+
+  async presignedDownload(fileId: string, expiresIn = 3600) {
     const file = await this.prisma.fileObject.findUnique({
       where: { id: fileId },
     });
@@ -150,8 +210,60 @@ export class FilesService {
       Bucket: this.bucket,
       Key: file.bucketKey,
     });
-    const url = await getSignedUrl(this.client, command, { expiresIn: 3600 });
+    const url = await getSignedUrl(this.client, command, { expiresIn });
     return { url };
+  }
+
+  async saveStudentFiles(
+    studentId: string,
+    documents: { filename: string; mimeType: string; contentBase64: string }[],
+    uploadedBy?: string,
+  ) {
+    for (const doc of documents) {
+      const type = doc.mimeType || 'application/octet-stream';
+      const bytes = Buffer.from(
+        doc.contentBase64.replace(/^data:[^;]+;base64,/, ''),
+        'base64',
+      );
+      if (!bytes.length) throw new BadRequestException(`${doc.filename} is empty.`);
+      if (bytes.length > 8 * 1024 * 1024) {
+        throw new BadRequestException(`${doc.filename} must be 8 MB or smaller.`);
+      }
+      const stored = await this.storeObject('student-document', type, bytes, uploadedBy);
+      await this.prisma.fileObject.update({
+        where: { id: stored.id },
+        data: { studentId },
+      });
+      await this.prisma.student.update({
+        where: { id: studentId },
+        data: { documentNames: { push: doc.filename || 'document' } },
+      });
+    }
+  }
+
+  async uploadCover(contentBase64: string, mimeType: string, uploadedBy?: string) {
+    const type = (mimeType || '').toLowerCase();
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(type)) {
+      throw new BadRequestException('Use a JPG, PNG, WebP, or GIF image.');
+    }
+    const bytes = Buffer.from(contentBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
+    if (!bytes.length) throw new BadRequestException('The image is empty.');
+    if (bytes.length > 8 * 1024 * 1024) {
+      throw new BadRequestException('Cover images must be 8 MB or smaller.');
+    }
+    const file = await this.storeObject('cover', type, bytes, uploadedBy);
+    const signed = await this.presignedDownload(file.id, 60 * 60 * 24 * 7);
+    return { coverKey: `r2:${file.id}`, coverUrl: signed.url };
+  }
+
+  async resolveCoverUrl(coverKey?: string | null) {
+    if (!coverKey?.startsWith('r2:')) return null;
+    try {
+      const signed = await this.presignedDownload(coverKey.slice(3), 60 * 60 * 24 * 7);
+      return signed.url;
+    } catch {
+      return null;
+    }
   }
 
   async intakeUpload(
@@ -203,15 +315,15 @@ export class FilesService {
       input.filename,
     );
 
-    await this.prisma.fileObject.create({
-      data: {
-        bucketKey: `intake/${student.id}/${input.filename}`,
-        purpose: 'intake',
-        mimeType: input.mimeType || 'application/octet-stream',
-        sizeBytes: bytes.length,
-        uploadedBy: userId,
-        studentId: student.id,
-      },
+    const stored = await this.storeObject(
+      'intake',
+      input.mimeType || 'application/octet-stream',
+      bytes,
+      userId,
+    );
+    await this.prisma.fileObject.update({
+      where: { id: stored.id },
+      data: { studentId: student.id },
     });
 
     return {

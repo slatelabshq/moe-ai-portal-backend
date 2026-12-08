@@ -16,6 +16,7 @@ import {
   type RankingSource,
 } from './match-engine';
 import { parseRankResult } from './rank-parser';
+import { displayCurrency, formatFromUsd } from './display-money';
 import { filterSchools, parseSearchIntent } from './search-filter';
 
 @Injectable()
@@ -48,11 +49,17 @@ export class SearchService {
     const raw = match(kb, profile);
     const schoolById = new Map(schools.map((s) => [s.id, s]));
     const knownCountries = [
-      ...new Set(schools.flatMap((s) => s.countries).filter(Boolean)),
+      ...new Set(
+        [
+          ...schools.flatMap((s) => s.countries),
+          ...schools.map((s) => s.continent ?? ''),
+        ].filter(Boolean),
+      ),
     ].sort();
 
     let rankedRows = raw.res;
     let ranking: RankingSource = 'rules';
+    const currency = displayCurrency(student.budgetCurrency);
     const studentPrompt = {
       service: student.service,
       destinations: student.destinations,
@@ -81,10 +88,14 @@ export class SearchService {
           budgetUsd: intent.budgetUsd ?? student.budgetUsd ?? null,
         })
       : [];
-    const catalogue = shortlist.map((s) => this.catalogueRow(s));
+    const catalogue = shortlist.map((s) => this.catalogueRow(s, currency));
     const llmRaw = catalogue.length
       ? await this.groq.rankSchoolShortlist({
-          student: studentPrompt,
+          student: {
+            ...studentPrompt,
+            displayCurrency: currency,
+            budget: formatFromUsd(student.budgetUsd, currency),
+          },
           schools: catalogue,
           pickBest: true,
         })
@@ -112,7 +123,7 @@ export class SearchService {
 
     const result = {
       ...raw,
-      res: rankedRows.map((r) => this.present(r, schoolById.get(r.id))),
+      res: rankedRows.map((r) => this.present(r, schoolById.get(r.id), currency)),
       ranking,
     };
     const selected = autoPick(result.res);
@@ -161,18 +172,14 @@ export class SearchService {
           feeHi: number | null;
           feeCurrency: string | null;
           status: string;
+          feeUsdLo?: number | null;
+          feeUsdHi?: number | null;
+          tuitionPeriod?: string | null;
         }
       | undefined,
+    currency: string,
   ) {
-    const fee =
-      school?.intlFeeHeadline ||
-      (school?.feeLo
-        ? `${school.feeCurrency ?? 'GBP'} ${school.feeLo.toLocaleString('en-GB')}${
-            school.feeHi && school.feeHi !== school.feeLo
-              ? `–${school.feeHi.toLocaleString('en-GB')}`
-              : ''
-          }`
-        : '');
+    const fee = this.feeLabel(school, currency);
     return {
       ...r,
       name: school?.name ?? r.id,
@@ -183,39 +190,62 @@ export class SearchService {
     };
   }
 
+  private feeLabel(
+    school:
+      | {
+          feeUsdLo?: number | null;
+          feeUsdHi?: number | null;
+          tuitionPeriod?: string | null;
+        }
+      | undefined,
+    currency: string,
+  ) {
+    if (!school?.feeUsdLo) return 'Fee not published';
+    const lo = formatFromUsd(school.feeUsdLo, currency);
+    const hi =
+      school.feeUsdHi && school.feeUsdHi !== school.feeUsdLo
+        ? formatFromUsd(school.feeUsdHi, currency)
+        : null;
+    const period = school.tuitionPeriod ? ` / ${school.tuitionPeriod}` : '';
+    return hi ? `${lo}–${hi}${period}` : `${lo}${period}`;
+  }
+
   private catalogueRow(school: {
     id: string;
     name: string;
     partnership: string;
     status: string;
     countries: string[];
+    continent?: string | null;
     location: string | null;
     services: string[];
     faculties: string[];
     level: string | null;
+    tuitionPeriod?: string | null;
+    livingCostNote?: string | null;
     feeCurrency: string | null;
     feeLo: number | null;
     feeHi: number | null;
     feeUsdLo: number | null;
     feeUsdHi: number | null;
     courses: string[];
-  }) {
+  }, currency: string) {
+    const fee = this.feeLabel(school, currency);
     return {
       id: school.id,
       name: school.name,
       partnership: school.partnership,
       status: school.status,
+      continent: school.continent ?? '',
       countries: school.countries,
       location: school.location ?? '',
       level: school.level,
       services: school.services,
       faculties: school.faculties.slice(0, 8),
-      courses: school.courses.slice(0, 4),
-      feeCurrency: school.feeCurrency,
-      feeLo: school.feeLo,
-      feeHi: school.feeHi,
-      usdLo: school.feeUsdLo,
-      usdHi: school.feeUsdHi,
+      courses: school.courses.slice(0, 12),
+      tuitionPeriod: school.tuitionPeriod ?? '',
+      livingCostNote: school.livingCostNote ?? '',
+      fee,
     };
   }
 }
