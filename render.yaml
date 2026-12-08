@@ -3,7 +3,7 @@ services:
     name: moe-portal-api
     runtime: node
     plan: starter
-    buildCommand: pnpm install && pnpm exec prisma generate && pnpm run build
+    buildCommand: pnpm install && pnpm exec prisma generate && pnpm exec prisma db push && pnpm run build
     startCommand: pnpm run start:prod
     envVars:
       - key: DATABASE_URL

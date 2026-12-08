@@ -47,7 +47,14 @@ export class AuthService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    await this.bootstrapAdmin();
+    try {
+      await this.bootstrapAdmin();
+    } catch (err) {
+      console.error(
+        'Bootstrap admin skipped. Confirm DATABASE_URL and that prisma db push has run.',
+        err instanceof Error ? err.message : err,
+      );
+    }
   }
 
   /** One real admin, only when BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD are set and that email does not exist yet. */
